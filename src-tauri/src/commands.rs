@@ -220,6 +220,17 @@ pub async fn translate_text(
         .await
 }
 
+/// 「检验连接」：用当前设置里的 LLM 接口发一条最小请求，把结果摘要回给
+/// 前端。成功返回带模型回复的文本，失败返回可读原因（HTTP 状态 / 错误）。
+#[tauri::command]
+pub async fn test_llm_connection(state: State<'_, SharedState>) -> AppResult<String> {
+    let config = {
+        let settings = state.settings.read().await;
+        settings.llm_config.clone()
+    };
+    state.text_translator.test_llm(&config).await
+}
+
 // ── Update check ────────────────────────────────────────────────────────────
 
 /// 上游 Releases 的最新版本。查不到（离线 / 403 限流 / 非 2xx）就回 None，

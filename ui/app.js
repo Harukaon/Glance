@@ -562,6 +562,13 @@ function renderMain() {
                     value="${escapeHtml(state.settings.llmConfig.model)}"
                     placeholder="gpt-4o-mini" />
           </div>
+          <div class="settings-row">
+            <span class="settings-label">连接检验</span>
+            <div class="update-row">
+              <button type="button" class="update-btn" id="test-llm-btn">检验连接</button>
+              <span class="settings-hint" id="llm-test-hint"></span>
+            </div>
+          </div>
           <div class="settings-row settings-row-vertical">
             <span class="settings-label">提示词（指定源语言）
               <span class="settings-hint">可用 {from} / {to} 表示源/目标语言</span>
@@ -712,6 +719,30 @@ function renderMain() {
   if (modelInput) modelInput.addEventListener("change", e => { state.settings.llmConfig.model = e.target.value.trim(); saveSettings().catch(() => {}); });
   if (promptInput) promptInput.addEventListener("change", e => { state.settings.llmConfig.prompt = e.target.value; saveSettings().catch(() => {}); });
   if (autoPromptInput) autoPromptInput.addEventListener("change", e => { state.settings.llmConfig.autoPrompt = e.target.value; saveSettings().catch(() => {}); });
+
+  // 「检验连接」：先把输入框里的值同步进 settings（change 要等失焦才触发，
+  // 点按钮时可能还没存），再让后端拿这份配置发一条最小请求。
+  const testLlmBtn = document.querySelector("#test-llm-btn");
+  const testLlmHint = document.querySelector("#llm-test-hint");
+  if (testLlmBtn && testLlmHint) {
+    testLlmBtn.addEventListener("click", async e => {
+      e.stopPropagation();
+      testLlmBtn.disabled = true;
+      testLlmHint.textContent = "检验中…";
+      try {
+        if (baseUrlInput) state.settings.llmConfig.baseUrl = baseUrlInput.value.trim();
+        if (apiKeyInput) state.settings.llmConfig.apiKey = apiKeyInput.value.trim();
+        if (modelInput) state.settings.llmConfig.model = modelInput.value.trim();
+        await saveSettings();
+        testLlmHint.textContent = `✓ ${await invoke("test_llm_connection")}`;
+      } catch (err) {
+        const msg = typeof err === "string" ? err : (err && err.message) || "检验失败";
+        testLlmHint.textContent = `✗ ${msg}`;
+      } finally {
+        testLlmBtn.disabled = false;
+      }
+    });
+  }
 
   // 启动时把已保存的置顶状态回写到窗口上（Rust 侧 setup 阶段窗口可能还没建好）。
   applyPin();

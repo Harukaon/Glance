@@ -26,6 +26,13 @@ impl TextTranslator {
         }
     }
 
+    /// Verify the configured LLM endpoint/key/model with a minimal request.
+    pub async fn test_llm(&self, config: &LlmConfig) -> AppResult<String> {
+        self.llm
+            .test(&config.base_url, &config.api_key, &config.model)
+            .await
+    }
+
     pub async fn translate(
         &self,
         text: &str,
