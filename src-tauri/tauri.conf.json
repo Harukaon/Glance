@@ -4,7 +4,7 @@
   "version": "0.2.34",
   "identifier": "com.harukaon.glance",
   "build": {
-    "beforeDevCommand": "python3 dev_server.py",
+    "beforeDevCommand": "python dev_server.py",
     "devUrl": "http://127.0.0.1:1420",
     "frontendDist": "../ui"
   },

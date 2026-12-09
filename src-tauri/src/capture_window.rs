@@ -33,6 +33,9 @@ pub enum CaptureCommand {
     },
     /// Show a spinning loader over the current selection while API call is in progress.
     ShowLoading,
+    /// Stop the loader without closing the window, so a failed translation leaves
+    /// the selection on screen and the user can retry instead of waiting forever.
+    HideLoading,
     /// Close the current capture window.
     Close,
 }
@@ -598,6 +601,14 @@ impl ApplicationHandler<CaptureCommand> for CaptureHandler {
                 if let HandlerState::Selecting(session) = &mut self.state {
                     session.loading = true;
                     session.loading_start = Some(std::time::Instant::now());
+                    session.window.request_redraw();
+                }
+            }
+
+            CaptureCommand::HideLoading => {
+                if let HandlerState::Selecting(session) = &mut self.state {
+                    session.loading = false;
+                    session.loading_start = None;
                     session.window.request_redraw();
                 }
             }

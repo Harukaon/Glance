@@ -53,6 +53,13 @@ class LoggingHandler(SimpleHTTPRequestHandler):
         log(f"  guess_type({path}) => {guessed}")
         return guessed
 
+    # 开发服务器上改了 JS/CSS 就要立即可见：WebView2 默认会把 app.js 缓存在
+    # EBWebView 的磁盘缓存里，改了文件刷新还是旧代码。这里统一按不缓存返回。
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
+        self.send_header("Pragma", "no-cache")
+        super().end_headers()
+
 server = HTTPServer(("127.0.0.1", 1420), LoggingHandler)
 log("=== SERVER LISTENING on http://127.0.0.1:1420 ===")
 server.serve_forever()

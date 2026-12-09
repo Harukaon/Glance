@@ -30,7 +30,7 @@ use commands::{
     clear_history, close_overlay, hide_window, list_history, load_capture_payload,
     load_overlay_payload, load_settings, open_release_page, resize_main_window, save_settings,
     set_pin_on_top, show_overlay, start_capture_translate, submit_capture_selection,
-    translate_text,
+    test_llm_connection, translate_text,
 };
 use config::ConfigStore;
 use models::TranslatorSettings;
@@ -106,10 +106,15 @@ fn main() {
             tauri::async_runtime::block_on(async move {
                 let config_store = ConfigStore::new(base_dir);
                 config_store.ensure().await?;
-                let settings = config_store
-                    .load_settings()
-                    .await
-                    .unwrap_or_else(|_| TranslatorSettings::default());
+                let settings = match config_store.load_settings().await {
+                    Ok(settings) => settings,
+                    Err(err) => {
+                        tracing::warn!(
+                            "settings.json unreadable, starting with defaults: {err}"
+                        );
+                        TranslatorSettings::default()
+                    }
+                };
 
                 commands::apply_autostart(&app_handle, settings.autostart);
                 commands::apply_hotkey(&app_handle, &settings.hotkey);
@@ -128,7 +133,17 @@ fn main() {
                 let general_http = std::sync::Arc::new(
                     reqwest::Client::builder()
                         .user_agent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+                        .default_headers(general_headers.clone())
+                        .build()?,
+                );
+
+                // LLM 界面在境外居多，卡住时要尽快把失败交给用户，而不是一直转圈。
+                let llm_http = std::sync::Arc::new(
+                    reqwest::Client::builder()
+                        .user_agent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
                         .default_headers(general_headers)
+                        .connect_timeout(std::time::Duration::from_secs(10))
+                        .timeout(std::time::Duration::from_secs(30))
                         .build()?,
                 );
 
@@ -149,7 +164,8 @@ fn main() {
                 let api_client = YoudaoClient::new(general_http.clone());
                 let bing_client = BingTranslateClient::new(bing_http);
                 let builtin_client = BuiltinTranslateClient::new();
-                let llm_client = LlmTranslateClient::new(general_http);
+                let llm_client = LlmTranslateClient::new(llm_http);
+
                 let text_translator = TextTranslator::new(bing_client, builtin_client, llm_client);
                 app_handle.manage(SharedState::new(
                     config_store,
@@ -230,6 +246,7 @@ fn main() {
             load_overlay_payload,
             close_overlay,
             translate_text,
+            test_llm_connection,
             resize_main_window,
             set_pin_on_top,
             hide_window,

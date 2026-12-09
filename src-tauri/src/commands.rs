@@ -220,6 +220,17 @@ pub async fn translate_text(
         .await
 }
 
+/// 「检验连接」：用当前设置里的 LLM 接口发一条最小请求，把结果摘要回给
+/// 前端。成功返回带模型回复的文本，失败返回可读原因（HTTP 状态 / 错误）。
+#[tauri::command]
+pub async fn test_llm_connection(state: State<'_, SharedState>) -> AppResult<String> {
+    let config = {
+        let settings = state.settings.read().await;
+        settings.llm_config.clone()
+    };
+    state.text_translator.test_llm(&config).await
+}
+
 // ── Update check ────────────────────────────────────────────────────────────
 
 /// 上游 Releases 的最新版本。查不到（离线 / 403 限流 / 非 2xx）就回 None，
@@ -1017,6 +1028,8 @@ async fn handle_capture_events(
                         Err(e) => {
                             tracing::error!("PNG encode failed: {e}");
                             emit_workflow_state(&app, "截图编码失败", "error", false).ok();
+                            let _ = capture_window::capture_proxy()
+                                .send_event(CaptureCommand::HideLoading);
                             continue;
                         }
                     };
@@ -1053,12 +1066,15 @@ async fn handle_capture_events(
                         Err(e) => {
                             tracing::error!("PNG encode failed: {e}");
                             emit_workflow_state(&app, "截图编码失败", "error", false).ok();
+                            let _ = capture_window::capture_proxy()
+                                .send_event(CaptureCommand::HideLoading);
                             continue;
                         }
                     };
 
                     match translate_capture_png(&state, png_bytes, &rect, scale_factor).await {
                         Ok(image_base64) => {
+                            let mut result_shown = false;
                             if !image_base64.is_empty() {
                                 match BASE64_STANDARD.decode(&image_base64) {
                                     Ok(jpeg_bytes) => {
@@ -1069,6 +1085,7 @@ async fn handle_capture_events(
 
                                         match rgba_result {
                                             Ok(Ok((result_rgba, rw, rh))) => {
+                                                result_shown = true;
                                                 let _ = capture_window::capture_proxy().send_event(
                                                     CaptureCommand::ShowResult {
                                                         rgba_bytes: result_rgba,
@@ -1087,7 +1104,16 @@ async fn handle_capture_events(
                                 }
                             }
 
-                            emit_workflow_state(&app, "翻译完成", "ok", false).ok();
+                            if result_shown {
+                                emit_workflow_state(&app, "翻译完成", "ok", false).ok();
+                            } else {
+                                // Nothing to draw: stop the spinner and keep the
+                                // selection up so the user can retry.
+                                tracing::warn!("translation returned no displayable image");
+                                emit_workflow_state(&app, "翻译失败：结果为空", "error", false).ok();
+                                let _ = capture_window::capture_proxy()
+                                    .send_event(CaptureCommand::HideLoading);
+                            }
                         }
                         Err(e) => {
                             tracing::error!("Translation error: {e}");

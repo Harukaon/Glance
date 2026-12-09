@@ -42,12 +42,13 @@ const PROXY_MODES = [
 // Measure the height the window needs to fit the whole app content (header +
 // translation area + settings panel) without leaving blank space.
 //
-// IMPORTANT: the settings panel uses `flex: 1 1 auto`, so once the window has
-// been enlarged the panel is stretched to fill the remaining space and its
-// `offsetHeight`/`scrollHeight` no longer reflect the content's natural height.
-// Reading those would make the window grow a little on every engine switch.
-// Instead we measure the panel's *content* (its `.settings-section` children),
-// which is unaffected by how tall the panel is stretched.
+// IMPORTANT: both the panel and the text block can be stretched/shrunk by the
+// flex layout, so their own `offsetHeight` is not the content's natural height:
+// the panel is measured through its `.settings-section` children instead, and
+// the text block is pinned to `flex: 0 0 auto` for the measurement (see
+// `textBlockNaturalHeight`). Reading the stretched boxes made every call report
+// the current window height plus the 2px rounding margin, so each engine switch
+// grew the window by another 2px.
 function applyPin() {
   const pinned = Boolean(state.settings && state.settings.pinOnTop);
   const btn = document.querySelector("#pin-btn");
@@ -87,13 +88,18 @@ function settingsHeight() {
     });
 
     // header + text-block + panel content, with two gaps between the three
-    // top-level blocks, plus the app container padding.
+    // top-level blocks, plus the app container padding. The text block is
+    // elastic (`flex: 1 1 auto`) while settings are open, so pin it to its
+    // content height before measuring: otherwise the measurement returns
+    // "current window height + 2" and each resize grows the window again.
+    textBlock.style.flex = "0 0 auto";
     const total =
       header.offsetHeight +
       textBlock.offsetHeight +
       panelContent +
       appGap * 2 +
       appPadding;
+    textBlock.style.flex = "";
     const measured = Math.ceil(total) + 2;
     if (measured > 0) return measured;
   }
@@ -556,6 +562,13 @@ function renderMain() {
                     value="${escapeHtml(state.settings.llmConfig.model)}"
                     placeholder="gpt-4o-mini" />
           </div>
+          <div class="settings-row">
+            <span class="settings-label">连接检验</span>
+            <div class="update-row">
+              <button type="button" class="update-btn" id="test-llm-btn">检验连接</button>
+              <span class="settings-hint" id="llm-test-hint"></span>
+            </div>
+          </div>
           <div class="settings-row settings-row-vertical">
             <span class="settings-label">提示词（指定源语言）
               <span class="settings-hint">可用 {from} / {to} 表示源/目标语言</span>
@@ -706,6 +719,30 @@ function renderMain() {
   if (modelInput) modelInput.addEventListener("change", e => { state.settings.llmConfig.model = e.target.value.trim(); saveSettings().catch(() => {}); });
   if (promptInput) promptInput.addEventListener("change", e => { state.settings.llmConfig.prompt = e.target.value; saveSettings().catch(() => {}); });
   if (autoPromptInput) autoPromptInput.addEventListener("change", e => { state.settings.llmConfig.autoPrompt = e.target.value; saveSettings().catch(() => {}); });
+
+  // 「检验连接」：先把输入框里的值同步进 settings（change 要等失焦才触发，
+  // 点按钮时可能还没存），再让后端拿这份配置发一条最小请求。
+  const testLlmBtn = document.querySelector("#test-llm-btn");
+  const testLlmHint = document.querySelector("#llm-test-hint");
+  if (testLlmBtn && testLlmHint) {
+    testLlmBtn.addEventListener("click", async e => {
+      e.stopPropagation();
+      testLlmBtn.disabled = true;
+      testLlmHint.textContent = "检验中…";
+      try {
+        if (baseUrlInput) state.settings.llmConfig.baseUrl = baseUrlInput.value.trim();
+        if (apiKeyInput) state.settings.llmConfig.apiKey = apiKeyInput.value.trim();
+        if (modelInput) state.settings.llmConfig.model = modelInput.value.trim();
+        await saveSettings();
+        testLlmHint.textContent = `✓ ${await invoke("test_llm_connection")}`;
+      } catch (err) {
+        const msg = typeof err === "string" ? err : (err && err.message) || "检验失败";
+        testLlmHint.textContent = `✗ ${msg}`;
+      } finally {
+        testLlmBtn.disabled = false;
+      }
+    });
+  }
 
   // 启动时把已保存的置顶状态回写到窗口上（Rust 侧 setup 阶段窗口可能还没建好）。
   applyPin();
