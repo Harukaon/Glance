@@ -42,12 +42,13 @@ const PROXY_MODES = [
 // Measure the height the window needs to fit the whole app content (header +
 // translation area + settings panel) without leaving blank space.
 //
-// IMPORTANT: the settings panel uses `flex: 1 1 auto`, so once the window has
-// been enlarged the panel is stretched to fill the remaining space and its
-// `offsetHeight`/`scrollHeight` no longer reflect the content's natural height.
-// Reading those would make the window grow a little on every engine switch.
-// Instead we measure the panel's *content* (its `.settings-section` children),
-// which is unaffected by how tall the panel is stretched.
+// IMPORTANT: both the panel and the text block can be stretched/shrunk by the
+// flex layout, so their own `offsetHeight` is not the content's natural height:
+// the panel is measured through its `.settings-section` children instead, and
+// the text block is pinned to `flex: 0 0 auto` for the measurement (see
+// `textBlockNaturalHeight`). Reading the stretched boxes made every call report
+// the current window height plus the 2px rounding margin, so each engine switch
+// grew the window by another 2px.
 function applyPin() {
   const pinned = Boolean(state.settings && state.settings.pinOnTop);
   const btn = document.querySelector("#pin-btn");
@@ -87,13 +88,18 @@ function settingsHeight() {
     });
 
     // header + text-block + panel content, with two gaps between the three
-    // top-level blocks, plus the app container padding.
+    // top-level blocks, plus the app container padding. The text block is
+    // elastic (`flex: 1 1 auto`) while settings are open, so pin it to its
+    // content height before measuring: otherwise the measurement returns
+    // "current window height + 2" and each resize grows the window again.
+    textBlock.style.flex = "0 0 auto";
     const total =
       header.offsetHeight +
       textBlock.offsetHeight +
       panelContent +
       appGap * 2 +
       appPadding;
+    textBlock.style.flex = "";
     const measured = Math.ceil(total) + 2;
     if (measured > 0) return measured;
   }

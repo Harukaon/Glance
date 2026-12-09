@@ -92,7 +92,10 @@ impl Default for LlmConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+// Missing fields fall back to `Default` instead of failing the whole parse:
+// a settings.json written by an older build must never wipe the user's
+// configuration (see `load_settings` in main.rs).
+#[serde(default, rename_all = "camelCase")]
 pub struct TranslatorSettings {
     pub from_lang: String,
     pub to_lang: String,
@@ -366,4 +369,29 @@ pub struct UpdateInfo {
     pub current: String,
     pub notes: String,
     pub published_at: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_settings_missing_fields_fall_back_to_defaults() {
+        // A settings.json from an older build only has the core fields.
+        let legacy = serde_json::json!({
+            "fromLang": "en",
+            "toLang": "ja",
+            "overlayOpacity": 0.5,
+            "hookyField": 1,
+        });
+        let settings: TranslatorSettings = serde_json::from_value(legacy).unwrap();
+        assert_eq!(settings.from_lang, "en");
+        assert_eq!(settings.to_lang, "ja");
+        assert_eq!(settings.overlay_opacity, 0.5);
+        assert_eq!(settings.hotkey, default_hotkey());
+        assert_eq!(settings.copy_hotkey, default_copy_hotkey());
+        assert!(settings.close_on_outside_click);
+        assert_eq!(settings.text_translate_engine, TextTranslateEngine::default());
+        assert_eq!(settings.llm_config.model, default_llm_model());
+    }
 }

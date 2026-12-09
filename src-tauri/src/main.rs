@@ -106,10 +106,15 @@ fn main() {
             tauri::async_runtime::block_on(async move {
                 let config_store = ConfigStore::new(base_dir);
                 config_store.ensure().await?;
-                let settings = config_store
-                    .load_settings()
-                    .await
-                    .unwrap_or_else(|_| TranslatorSettings::default());
+                let settings = match config_store.load_settings().await {
+                    Ok(settings) => settings,
+                    Err(err) => {
+                        tracing::warn!(
+                            "settings.json unreadable, starting with defaults: {err}"
+                        );
+                        TranslatorSettings::default()
+                    }
+                };
 
                 commands::apply_autostart(&app_handle, settings.autostart);
                 commands::apply_hotkey(&app_handle, &settings.hotkey);

@@ -1,3 +1,4 @@
+.DS_Store
 target/
 src-tauri/target/
 src-tauri/target-*/
@@ -12,3 +13,6 @@ tools/
 *.jpg
 *.jpeg
 !assets/*.jpg
+
+# DeepSeek Harness 本地记忆与工具文件
+.memory-book/
